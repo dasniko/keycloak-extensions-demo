@@ -74,7 +74,15 @@
 				<configuration>
 					<outputDirectory>${project.build.directory}/openapi</outputDirectory>
 					<scanPackages>dasniko.keycloak.resource</scanPackages>
+					<!-- base paths of the resource classes, as they must not be annotated with @Path themselves -->
+					<scanResourceClasses>
+						<dasniko.keycloak.resource.MyResourceProvider>/realms/{realm}/my-rest-resource</dasniko.keycloak.resource.MyResourceProvider>
+						<dasniko.keycloak.resource.UserCredentialResourceProvider>/realms/{realm}/user-credentials</dasniko.keycloak.resource.UserCredentialResourceProvider>
+						<dasniko.keycloak.resource.admin.MyAdminRealmResource>/admin/realms/{realm}/my-ext</dasniko.keycloak.resource.admin.MyAdminRealmResource>
+					</scanResourceClasses>
+					<operationIdStrategy>METHOD</operationIdStrategy>
 					<infoTitle>Keycloak REST API Extension</infoTitle>
+					<infoVersion>${project.version}</infoVersion>
 					<infoDescription>This is a REST API reference for the Keycloak REST API extensions.</infoDescription>
 				</configuration>
 				<executions>

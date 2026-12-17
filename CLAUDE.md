@@ -149,6 +149,15 @@ default (5 s Apache, 30 s Vert.x). State on Keycloak main as of 2026-10-11:
   keycloak/keycloak#53362 (provider-neutral SPI methods) and the planned "per-request timeout API on SimpleHttp" (mentioned in
   #52977, no issue yet) — that is the likely replacement for `withRequestConfig`.
 
+### OpenAPI definition (`rest-endpoint`)
+
+`smallrye-open-api-maven-plugin` generates `rest-endpoint/target/openapi/openapi.{yaml,json}` in `process-classes`. Base paths come
+from the plugin option `scanResourceClasses` (class → path) in the module POM, *not* from a class-level `@Path`: Keycloak dispatches
+extensions through an `Object`-returning sub-resource locator, so the scanner can't derive the path, and a class-level `@Path` was
+removed in 2023 (37d7e60) because of an undocumented error. Without either, the plugin silently writes `paths: {}`.
+The plugin doesn't add undeclared path parameters, hence the explicit `@Parameter(name = "realm", in = PATH)` on every method.
+`OpenApiDefinitionTest` compares the result with the `PROVIDER_ID` constants; it needs a Maven build first (reads `target/openapi`).
+
 ### `LookupUserRolesMapper` (`tokenmapper`)
 
 Roles of another user come from `TokenManager.getAccess(user, client, clientSessionCtx.getClientScopesStream())`, not from
