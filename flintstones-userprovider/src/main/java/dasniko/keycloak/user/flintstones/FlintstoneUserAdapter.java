@@ -16,6 +16,7 @@ import org.keycloak.models.UserModel;
 import org.keycloak.storage.StorageId;
 import org.keycloak.storage.adapter.AbstractUserAdapterFederatedStorage;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,8 @@ import java.util.stream.Stream;
 public class FlintstoneUserAdapter extends AbstractUserAdapterFederatedStorage {
 
 	private final FlintstoneUser user;
+
+	private MultivaluedHashMap<String, String> federatedAttributes;
 
 	private boolean dirty;
 
@@ -129,6 +132,7 @@ public class FlintstoneUserAdapter extends AbstractUserAdapterFederatedStorage {
 				AttributeMapping mapping = findMapping(name);
 				if (mapping == null) {
 					super.setAttribute(name, values);
+					updateFederatedAttributes(name, values);
 				} else {
 					writeMappedAttribute(mapping, values);
 				}
@@ -141,6 +145,7 @@ public class FlintstoneUserAdapter extends AbstractUserAdapterFederatedStorage {
 		AttributeMapping mapping = findMapping(name);
 		if (mapping == null) {
 			super.removeAttribute(name);
+			updateFederatedAttributes(name, null);
 		} else {
 			writeMappedAttribute(mapping, null);
 		}
@@ -158,22 +163,25 @@ public class FlintstoneUserAdapter extends AbstractUserAdapterFederatedStorage {
 
 	@Override
 	public Stream<String> getAttributeStream(String name) {
-		// resolve a mapped attribute directly: getAttributes() would hit federated storage and convert every other mapping
-		// only to discard all but this one, and Keycloak asks for single attributes on every token request
+		// resolve a mapped attribute directly instead of getAttributes(), which converts every mapping and copies the federated attributes
+		// only to discard all but one, and Keycloak asks for single attributes many times per request
 		AttributeMapping mapping = findMapping(name);
 		if (mapping != null) {
 			return readMappedAttribute(mapping).stream();
 		}
-		List<String> values = getAttributes().get(name);
-		return values != null && !values.isEmpty() ? values.stream() : Stream.empty();
+
+		return switch (name) {
+			case UserModel.USERNAME -> Stream.ofNullable(getUsername());
+			case UserModel.EMAIL -> Stream.ofNullable(getEmail());
+			case UserModel.FIRST_NAME -> Stream.ofNullable(getFirstName());
+			case UserModel.LAST_NAME -> Stream.ofNullable(getLastName());
+			default -> cachedFederatedAttributes().getOrDefault(name, List.of()).stream();
+		};
 	}
 
 	@Override
 	public Map<String, List<String>> getAttributes() {
-		MultivaluedHashMap<String, String> attributes = getFederatedStorage().getAttributes(realm, this.getId());
-		if (attributes == null) {
-			attributes = new MultivaluedHashMap<>();
-		}
+		MultivaluedHashMap<String, String> attributes = new MultivaluedHashMap<>(cachedFederatedAttributes());
 		attributes.add(UserModel.USERNAME, getUsername());
 		attributes.add(UserModel.EMAIL, getEmail());
 		attributes.add(UserModel.FIRST_NAME, getFirstName());
@@ -227,6 +235,25 @@ public class FlintstoneUserAdapter extends AbstractUserAdapterFederatedStorage {
 
 	private AttributeMapping findMapping(String name) {
 		return AttributeMappings.byName(storageProviderModel).get(name);
+	}
+
+	private MultivaluedHashMap<String, String> cachedFederatedAttributes() {
+		if (federatedAttributes == null) {
+			MultivaluedHashMap<String, String> attributes = getFederatedStorage().getAttributes(realm, this.getId());
+			federatedAttributes = attributes != null ? attributes : new MultivaluedHashMap<>();
+		}
+		return federatedAttributes;
+	}
+
+	private void updateFederatedAttributes(String name, List<String> values) {
+		if (federatedAttributes == null) {
+			return;
+		}
+		if (values == null || values.isEmpty()) {
+			federatedAttributes.remove(name);
+		} else {
+			federatedAttributes.put(name, new ArrayList<>(values));
+		}
 	}
 
 	/**
